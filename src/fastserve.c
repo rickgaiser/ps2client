@@ -27,6 +27,7 @@
  #include <unistd.h>
 
  #include "fastserve.h"
+ #include "network.h"
  #include "ps2link.h"
 
  #define FAST_PORT 18197
@@ -152,7 +153,10 @@
   // ours alone: a new one tells the PS2 to drop what the last ps2client did not take
   uint32_t session = (uint32_t)(now_ns() ^ ((long long)getpid() << 20)) | 1;
   struct hostent *entry = hostname ? gethostbyname(hostname) : NULL;
-  int sock = socket(AF_INET, SOCK_DGRAM, 0), size = 4 << 20;
+  // beside a command for a ps2: that ps2's requests only, the port shared with
+  // the ps2clients of other ps2s (Linux); serve alone answers anyone
+  int shared = entry && beside_command;
+  int sock = shared ? network_listen_for(hostname, FAST_PORT, FAST_PORT) : socket(AF_INET, SOCK_DGRAM, 0), size = 4 << 20;
 
   if (getenv("PS2CLIENT_FAST_DROP")) { drop_every = strtoul(getenv("PS2CLIENT_FAST_DROP"), NULL, 0); }
   memset(&me, 0, sizeof(me));
@@ -161,7 +165,7 @@
   me.sin_addr.s_addr = htonl(INADDR_ANY);
   setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
   setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
-  if (sock < 0 || bind(sock, (struct sockaddr *)&me, sizeof(me)) < 0) {
+  if (sock < 0 || (!shared && bind(sock, (struct sockaddr *)&me, sizeof(me)) < 0)) {
    if (!beside_command) { fprintf(stderr, "Error: Could not bind UDP port %d: %s\n", FAST_PORT, strerror(errno)); }
    return PS2CLIENT_EXIT_PORTBUSY;
   }

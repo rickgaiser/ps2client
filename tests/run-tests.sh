@@ -152,6 +152,9 @@ LISTENER=$!
 sleep 0.5
 check "console port in use" 75 "${H[@]}" -t 5 -e @@END@@ execee host:nostatus.elf
 expect "port in use: clear message" grep -q "another ps2client" err.txt
+# a client of another ps2 shares the port (10.0.0.3: nobody there, so it
+# ends with "not answering", not with "port in use")
+check "another ps2's client shares the console port" 69 -h 10.0.0.3 -t 2 -e @@END@@ execee host:nostatus.elf
 kill $LISTENER; wait $LISTENER 2>/dev/null
 
 # --- listen beside mxlink's shell: no ping (a ping needs the EE side, which

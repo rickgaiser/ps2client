@@ -10,6 +10,11 @@
  #include <netinet/in.h>
  #include <netinet/tcp.h>
 #endif
+#ifdef __linux__
+ #include <stddef.h>
+ #include <stdio.h>
+ #include <sys/un.h>
+#endif
 
  #include <string.h>
 
@@ -142,6 +147,67 @@
 
   // Return the socket.
   return sock;
+
+ }
+
+ int network_resolve(char *hostname, unsigned int *ip) {
+  struct hostent *entry = hostname ? gethostbyname(hostname) : NULL;
+
+  if (!entry || entry->h_addrtype != AF_INET) { return -1; }
+  memcpy(ip, entry->h_addr_list[0], sizeof(*ip));
+  return 0;
+
+ }
+
+ int network_listen_for(char *hostname, int port, int peer_port) {
+#ifdef __linux__
+  struct sockaddr_in sockaddr;
+  struct sockaddr_un name;
+  unsigned int ip = 0;
+  int one = 1, lock, sock, length;
+
+  if (network_resolve(hostname, &ip) < 0) { return network_listen(port, SOCK_DGRAM); }
+
+  // One ps2client a ps2 and port: a socket with a name of its own (in the
+  // abstract namespace: gone with the process) is the lock, kept until exit.
+  memset(&name, 0, sizeof(name));
+  name.sun_family = AF_UNIX;
+  length = snprintf(name.sun_path + 1, sizeof(name.sun_path) - 1, "ps2client-%d-%08x", port, (unsigned int)ntohl(ip));
+  lock = socket(AF_UNIX, SOCK_DGRAM, 0); if (lock < 0) { return -1; }
+  if (bind(lock, (struct sockaddr *)&name, offsetof(struct sockaddr_un, sun_path) + 1 + length) < 0) { close(lock); return -2; }
+
+  memset(&sockaddr, 0, sizeof(sockaddr));
+  sockaddr.sin_family = AF_INET;
+  sockaddr.sin_port = htons(port);
+  sockaddr.sin_addr.s_addr = htonl(INADDR_ANY);
+
+  sock = socket(AF_INET, SOCK_DGRAM, 0); if (sock < 0) { close(lock); return -1; }
+  setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+  if (bind(sock, (struct sockaddr *)&sockaddr, sizeof(sockaddr)) < 0) { close(lock); network_disconnect(sock); return -2; }
+
+  if (peer_port) {
+   sockaddr.sin_port = htons(peer_port);
+   sockaddr.sin_addr.s_addr = ip;
+   if (connect(sock, (struct sockaddr *)&sockaddr, sizeof(sockaddr)) < 0) { close(lock); network_disconnect(sock); return -2; }
+  }
+
+  return sock;
+#else
+  (void)hostname; (void)peer_port;
+  return network_listen(port, SOCK_DGRAM);
+#endif
+ }
+
+ int network_receive_from(int sock, void *buffer, int size, unsigned int *from) {
+  struct sockaddr_in sockaddr;
+  socklen_t length = sizeof(sockaddr);
+  int got;
+
+  memset(&sockaddr, 0, sizeof(sockaddr));
+  got = recvfrom(sock, buffer, size, 0, (struct sockaddr *)&sockaddr, &length);
+  *from = sockaddr.sin_addr.s_addr;
+  return got;
 
  }
 

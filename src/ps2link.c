@@ -20,6 +20,8 @@
  #include "utility.h"
 
  int console_socket = -1;
+ // the ps2 whose console lines are ours (0: anyone's), network order
+ static unsigned int console_from;
  int request_socket = -1;
  int command_socket = -1;
 
@@ -138,10 +140,12 @@
 
  int ps2link_connect(char *hostname, int what, int timeout_ms) {
 
-  // Listen on the console port. Only one client can, and a second one
-  // would silently get no output, so this is an error.
+  // Listen on the console port. Only one client a ps2 can, and a second one
+  // would silently get no output, so this is an error. Clients of other
+  // ps2s share the port (Linux), each taking its own ps2's lines.
   if (what & PS2LINK_CONNECT_CONSOLE) {
-   console_socket = network_listen(0x4712, SOCK_DGRAM);
+   if (network_resolve(hostname, &console_from) < 0) { console_from = 0; }
+   console_socket = network_listen_for(hostname, 0x4712, 0);
    if (console_socket < 0) {
     fprintf(stderr, "Error: Could not listen on the console port (UDP 0x4712). Is another ps2client running?\n");
     return PS2CLIENT_EXIT_PORTBUSY;
@@ -1052,8 +1056,11 @@ int ps2link_response_getstat(int result, unsigned int mode, unsigned int attr, u
    network_wait(console_socket, -1);
 
    // Receive the console buffer.
-   size = network_receive(console_socket, buffer, sizeof(buffer));
-   if (size < 0) { sleep_ms(10); continue; }
+   { unsigned int from;
+    size = network_receive_from(console_socket, buffer, sizeof(buffer), &from);
+    if (size < 0) { sleep_ms(10); continue; }
+    if (console_from && from != console_from) { continue; }
+   }
 
    ps2link_console_out(buffer, size);
 

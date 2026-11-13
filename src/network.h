@@ -24,6 +24,20 @@
  // Returns -2 if the port is in use.
  int network_listen(int port, int type);
 
+ // A UDP port for the datagrams of one ps2 (hostname). On Linux several
+ // ps2clients, each with another ps2, share the port: a second one for the
+ // same ps2 gets -2, as network_listen for a port in use. With peer_port the
+ // socket is connected to that port of the ps2, so that it gets that ps2's
+ // datagrams and no other's; without it every sharer gets them (a broadcast)
+ // and takes its own with network_receive_from. Elsewhere: network_listen.
+ int network_listen_for(char *hostname, int port, int peer_port);
+
+ // The IPv4 address of a hostname (network order) in *ip. Returns -1 if it does not resolve.
+ int network_resolve(char *hostname, unsigned int *ip);
+
+ // network_receive, with the sender's IPv4 address (network order) in *from.
+ int network_receive_from(int sock, void *buffer, int size, unsigned int *from);
+
  int network_send(int sock, void *buffer, int size);
 
  int network_wait(int sock, int timeout);
