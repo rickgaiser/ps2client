@@ -34,6 +34,7 @@ CMD_EXECEE = 0xBABE0203
 CMD_DUMPREG = 0xBABE020A
 CMD_STATUS = 0xBABE020E
 REQ_OPEN, REQ_CLOSE, REQ_READ, REQ_WRITE = 0xBABE0111, 0xBABE0121, 0xBABE0131, 0xBABE0141
+REQ_OPENDIR, REQ_CLOSEDIR, REQ_READDIR = 0xBABE0161, 0xBABE0171, 0xBABE0181
 
 PS2_O_RDONLY, PS2_O_WRONLY, PS2_O_CREAT = 0x0001, 0x0002, 0x0200
 
@@ -88,6 +89,24 @@ class Fake:
             self.request(REQ_WRITE, struct.pack(">ii", fd, len(data)), data)
             self.response(10)
 
+    def listdir(self, path):
+        """The names in a host: directory, or None if it does not open."""
+        with self.lock:
+            self.request(REQ_OPENDIR, struct.pack(">i256s", 0, path.encode()))
+            _, _, dd = struct.unpack(">IHi", self.response(10))
+            if dd < 0:
+                return None
+            names = []
+            while True:
+                self.request(REQ_READDIR, struct.pack(">i", dd))
+                packet = self.response(306)
+                if struct.unpack(">i", packet[6:10])[0] <= 0:
+                    break
+                names.append(packet[50:].split(b"\0")[0].decode())
+            self.request(REQ_CLOSEDIR, struct.pack(">i", dd))
+            self.response(10)
+        return sorted(names)
+
     def load(self, path, flags=None):
         fd = self.open(path, PS2_O_RDONLY if flags is None else flags)
         if fd < 0:
@@ -126,6 +145,9 @@ class Fake:
                 self.conn.shutdown(socket.SHUT_RDWR)
                 self.conn.close()
                 return
+            elif cmd == "listdir":
+                names = self.listdir(arg)
+                self.say(b"listdir %s: %s\n" % (arg.encode(), b"none" if names is None else " ".join(names).encode()))
             elif cmd in ("readback", "rdwrback"):
                 rdwr = PS2_O_RDONLY | PS2_O_WRONLY
                 data = self.load(arg, rdwr if cmd == "rdwrback" else None) or b""

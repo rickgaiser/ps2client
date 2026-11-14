@@ -141,6 +141,15 @@ printf 'readback blob.bin\nprint @@END@@ status=0\n' > readback.elf
 check "big host: read" 0 "${H[@]}" -t 10 -e @@END@@ execee host:readback.elf
 expect "readback size and crc" grep -q "^readback 300000 $(python3 -c 'import sys,zlib;print("%08x"%zlib.crc32(open(sys.argv[1],"rb").read()))' blob.bin)$" out.txt
 
+# --- host: paths are relative to ps2client's directory, "/" too (not the
+# root of the machine)
+mkdir -p dir && touch dir/a dir/b
+printf 'listdir /\nlistdir /dir\nlistdir //dir\nprint @@END@@ status=0\n' > listdir.elf
+check "host: directories" 0 "${H[@]}" -t 10 -e @@END@@ execee host:listdir.elf
+expect "host:/ is the working directory" grep -q "^listdir /: .* dir .*listdir.elf" out.txt
+expect "host:/dir" grep -q "^listdir /dir: \. \.\. a b$" out.txt
+expect "host://dir" grep -q "^listdir //dir: \. \.\. a b$" out.txt
+
 # --- a host: file opened for reading and writing (PS2 flags 3) can be read
 printf 'rdwrback blob.bin\nprint @@END@@ status=0\n' > rdwr.elf
 check "host: read of a read-write file" 0 "${H[@]}" -t 10 -e @@END@@ execee host:rdwr.elf

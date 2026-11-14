@@ -52,15 +52,13 @@
   // Convert \ to / for unix compatibility.
   for (loop0=0; loop0<strlen(pathname); loop0++) { if (pathname[loop0] == '\\') { pathname[loop0] = '/'; } }
 
-  // If a leading slash is found...
-  if ((pathname[0] == '/') && (pathname[1] != 0)) {
-
-   // Kill off the leading slash.
-   for(loop0=0; loop0<strlen(pathname)-1; loop0++) { pathname[loop0] = pathname[loop0+1]; }
-
-   // Terminate the pathname with a null.
-   pathname[loop0] = 0;
-
+  // Paths are relative to the working directory: kill off the leading
+  // slashes, so that "/" (the root of host:) is the working directory too
+  // and not the root of this machine.
+  if (pathname[0] == '/') {
+   unsigned int skip = strspn(pathname, "/");
+   memmove(pathname, pathname + skip, strlen(pathname + skip) + 1);
+   if (pathname[0] == 0) { strcpy(pathname, "."); }
   }
 
   // End function.
