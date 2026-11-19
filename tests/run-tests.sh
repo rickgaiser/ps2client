@@ -105,6 +105,18 @@ expect "arguments passed" grep -q "^fake: args one two$" out.txt
 expect "exits at the marker" test "$MS" -lt 3000
 expect "nothing after the marker" bash -c '! grep -q late out.txt'
 
+# --- the marker is lost on the way (UDP), but the kernel's status says the
+# program has returned: the run ends with the kernel's status for it
+printf 'print hello\nreturned 5\n' > lost.elf
+check "marker lost, the kernel says returned" 5 "${H[@]}" -t 30 -e @@END@@ execee host:lost.elf
+expect "ends within seconds, not at the timeout" test "$MS" -lt 8000
+expect "says the marker did not come" grep -q "end marker did not come" err.txt
+expect "output before it is kept" grep -q "^hello$" out.txt
+# a program that is silent for a while and then ends with its marker is not cut short
+printf 'print hello\nsleep 5\nprint @@END@@ status=4\n' > quiet.elf
+check "silent, then the marker" 4 "${H[@]}" -t 30 -e @@END@@ execee host:quiet.elf
+expect "waited for the marker" test "$MS" -ge 4500
+
 printf 'print @@END@@\n' > nostatus.elf
 check "marker without status" 0 "${H[@]}" -t 10 -e @@END@@ execee host:nostatus.elf
 

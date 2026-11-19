@@ -211,7 +211,8 @@
   switch (commands[command].id) {
    case CMD_RESET:    result = ps2link_command_reset();                         break;
    case CMD_EXECIOP:  result = ps2link_command_execiop(argc, argv);             break;
-   case CMD_EXECEE:   result = ps2link_command_execee(argc, argv);              break;
+   case CMD_EXECEE:   if (marker != NULL) { ps2link_watch_returns(); }
+                      result = ps2link_command_execee(argc, argv);              break;
    case CMD_POWEROFF: result = ps2link_command_poweroff();                      break;
    case CMD_SCRDUMP:  result = ps2link_command_scrdump();                       break;
    case CMD_NETDUMP:  result = ps2link_command_netdump();                       break;

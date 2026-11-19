@@ -37,6 +37,10 @@
  int ps2link_status_quiet(int timeout_ms);
 
  // Returns the exit status for ps2client.
+ // Before a program is started whose end marker ps2link_mainloop waits for:
+ // remember how many programs have returned to mxlink's kernel, so that the
+ // wait can end when the kernel says this one has, should its marker be lost.
+ void ps2link_watch_returns(void);
  int ps2link_mainloop(int timeout);
 
  int ps2link_disconnect(void);

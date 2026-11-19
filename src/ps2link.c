@@ -203,7 +203,10 @@
 
  }
 
- static int status_query(int timeout_ms, int print) { long long start = time_ms();
+ // What a status answer says, for a caller that asks (print 0): 0 when out is NULL.
+ struct status_out { unsigned int state, returns; int last_status; };
+
+ static int status_query(int timeout_ms, int print, struct status_out *out) { long long start = time_ms();
   struct { unsigned int number; unsigned short length; } PACKED command;
   struct { unsigned int number; unsigned short length; unsigned int version, state, returns; int last_status; char path[256]; char model[16]; char rom[16]; } PACKED reply;
   static const char *states[] = { "starting", "ready", "running", "menu" };
@@ -230,6 +233,7 @@
 
    reply.path[sizeof(reply.path) - 1] = 0;
    state = ntohl(reply.state);
+   if (out) { out->state = state; out->returns = ntohl(reply.returns); out->last_status = (int)ntohl(reply.last_status); }
    if (!print) { return 0; }
    printf("state=%s returns=%u status=%d ", state < 4 ? states[state] : "unknown", ntohl(reply.returns), (int)ntohl(reply.last_status));
    if (size >= (int)sizeof(reply) && ntohl(reply.version) >= 2) { reply.model[sizeof(reply.model) - 1] = 0; reply.rom[sizeof(reply.rom) - 1] = 0; printf("model=%s rom=%s ", reply.model, reply.rom); }
@@ -243,15 +247,29 @@
 
  }
 
- int ps2link_status(int timeout_ms) { return status_query(timeout_ms, 1); }
+ int ps2link_status(int timeout_ms) { return status_query(timeout_ms, 1, NULL); }
 
  // mxlink answers: it is up, without a ping (listen)
- int ps2link_status_quiet(int timeout_ms) { return status_query(timeout_ms, 0); }
+ int ps2link_status_quiet(int timeout_ms) { return status_query(timeout_ms, 0, NULL); }
+
+ // The programs that have returned to mxlink's kernel so far (its status), -1:
+ // not asked, or a ps2link without status. Asked before a program is started
+ // whose end marker is waited for: the console is UDP, and now and then the
+ // end of a program's output, the marker with it, does not come. The kernel's
+ // count going up while it is ready again says the program has returned.
+ static int watch_returns = -1;
+
+ void ps2link_watch_returns(void) { struct status_out st;
+  watch_returns = status_query(500, 0, &st) == 0 ? (int)st.returns : -1;
+ }
 
  int ps2link_mainloop(int timeout) { int status = PS2CLIENT_EXIT_OK;
 
-  // Disconnect from the command port.
-  if (command_socket >= 0) { network_disconnect(command_socket); command_socket = -1; }
+  long long asked = time_ms();
+
+  // Disconnect from the command port, unless the status is asked through it
+  // while waiting (ps2link_watch_returns).
+  if (command_socket >= 0 && (watch_returns < 0 || ps2link_marker == NULL)) { network_disconnect(command_socket); command_socket = -1; }
 
   // If no timeout was given, timeout immediately.
   if (timeout == 0) { return PS2CLIENT_EXIT_OK; }
@@ -278,6 +296,24 @@
     break;
    }
 
+   // No output for two seconds: has the program returned without its marker
+   // reaching us? The kernel is ready (or in its menu) again and has counted
+   // a return since the program was started.
+   if (command_socket >= 0 && watch_returns >= 0 && time_ms() - activity >= 2000 && time_ms() - asked >= 2000) { struct status_out st;
+    asked = time_ms();
+    if (status_query(300, 0, &st) == 0 && (st.state == 1 || st.state == 3) && (int)st.returns != watch_returns) {
+     // Its last lines may still be on their way.
+     sleep_ms(1000);
+     pthread_mutex_lock(&ps2link_lock);
+     if (!ps2link_marker_seen && ps2link_line_length > 0) { ps2link_check_line(); }
+     status = ps2link_marker_seen ? (ps2link_marker_status & 0xff) : (st.last_status & 0xff);
+     lost = !ps2link_marker_seen;
+     pthread_mutex_unlock(&ps2link_lock);
+     if (lost) { fprintf(stderr, "ps2client: the program has returned (the kernel's status says so) but its end marker did not come: the end of its output was lost. Status %d is the kernel's.\n", status); }
+     break;
+    }
+   }
+
    // Idle timeout.
    if (timeout > 0 && time_ms() - activity >= (long long)timeout * 1000) {
     pthread_mutex_lock(&ps2link_lock);
@@ -291,6 +327,8 @@
 
    sleep_ms(20);
   }
+
+  if (command_socket >= 0) { network_disconnect(command_socket); command_socket = -1; }
 
   // End function.
   return status;
