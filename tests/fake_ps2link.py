@@ -192,6 +192,10 @@ def main():
     ap.add_argument("--no-status", action="store_true", help="a ps2link without the status command")
     ap.add_argument("--menu", action="store_true", help="an mxlink in its shell")
     ap.add_argument("--status-v1", action="store_true", help="an mxlink whose status has no model and rom")
+    ap.add_argument("--status-v2", action="store_true", help="an mxlink whose status has no link")
+    ap.add_argument("--link", default="mxos", help="the status's link (mxos, standalone, unknown)")
+    ap.add_argument("--kernel", type=int, default=0, help="the status's kernel version (0: not known)")
+    ap.add_argument("--mxlink", default="", help="the status's mxlink version")
     ap.add_argument("--ignore-dumpreg", type=int, default=0, help="ignore the first N dumpreg commands (not ready yet)")
     ap.add_argument("--log", help="append each command's number to this file")
     opts = ap.parse_args()
@@ -227,9 +231,13 @@ def main():
                 state = 2 if fake.running else 3 if opts.menu else 1
                 if opts.status_v1:
                     reply = struct.pack(">IHIIIi256s", CMD_STATUS + 1, 278, 1, state, fake.returns, fake.last, b"host:fake.elf")
-                else:
+                elif opts.status_v2:
                     reply = struct.pack(">IHIIIi256s16s16s", CMD_STATUS + 1, 310, 2, state, fake.returns, fake.last, b"host:fake.elf",
                                         b"SCPH-70004", b"0200EC20040614")
+                else:
+                    reply = struct.pack(">IHIIIi256s16s16s16sI16s", CMD_STATUS + 1, 346, 3, state, fake.returns, fake.last,
+                                        b"host:fake.elf", b"SCPH-70004", b"0200EC20040614", opts.link.encode(), opts.kernel,
+                                        opts.mxlink.encode())
                 commands.sendto(reply, addr)
             continue
         # Without a request connection the host: open fails and the command

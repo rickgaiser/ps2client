@@ -1,3 +1,4 @@
+#include <stddef.h>
 
  #include <stdio.h>
  #include <stdlib.h>
@@ -208,7 +209,7 @@
 
  static int status_query(int timeout_ms, int print, struct status_out *out) { long long start = time_ms();
   struct { unsigned int number; unsigned short length; } PACKED command;
-  struct { unsigned int number; unsigned short length; unsigned int version, state, returns; int last_status; char path[256]; char model[16]; char rom[16]; } PACKED reply;
+  struct { unsigned int number; unsigned short length; unsigned int version, state, returns; int last_status; char path[256]; char model[16]; char rom[16]; char link[16]; unsigned int kernel; char mxlink[16]; } PACKED reply;
   static const char *states[] = { "starting", "ready", "running", "menu" };
 
   command.number = htonl(PS2LINK_COMMAND_STATUS);
@@ -224,9 +225,9 @@
    while ((left = 200 - (time_ms() - sent)) > 0) { fd_set fds; struct timeval tv = { 0, (long)left * 1000 };
     FD_ZERO(&fds); FD_SET(command_socket, &fds);
     if (select(command_socket + 1, &fds, NULL, NULL, &tv) <= 0) { size = -1; break; }
-    // Version 1 ends after the path.
+    // Version 1 ends after the path, version 2 after the rom.
     if ((size = recv(command_socket, (void *)&reply, sizeof(reply), 0)) < 0) { sleep_ms((int)left); break; }
-    if (size >= (int)(sizeof(reply) - sizeof(reply.model) - sizeof(reply.rom)) && ntohl(reply.number) == PS2LINK_RESPONSE_STATUS) { break; }
+    if (size >= (int)offsetof(__typeof__(reply), model) && ntohl(reply.number) == PS2LINK_RESPONSE_STATUS) { break; }
     size = -1;
    }
    if (size < 0) { continue; }
@@ -236,7 +237,12 @@
    if (out) { out->state = state; out->returns = ntohl(reply.returns); out->last_status = (int)ntohl(reply.last_status); }
    if (!print) { return 0; }
    printf("state=%s returns=%u status=%d ", state < 4 ? states[state] : "unknown", ntohl(reply.returns), (int)ntohl(reply.last_status));
-   if (size >= (int)sizeof(reply) && ntohl(reply.version) >= 2) { reply.model[sizeof(reply.model) - 1] = 0; reply.rom[sizeof(reply.rom) - 1] = 0; printf("model=%s rom=%s ", reply.model, reply.rom); }
+   if (size >= (int)offsetof(__typeof__(reply), link) && ntohl(reply.version) >= 2) { reply.model[sizeof(reply.model) - 1] = 0; reply.rom[sizeof(reply.rom) - 1] = 0; printf("model=%s rom=%s ", reply.model, reply.rom); }
+   // Version 3: which EE side serves the host (mx OS or the standalone mxlink), the kernel's and mxlink's versions when known.
+   if (size >= (int)sizeof(reply) && ntohl(reply.version) >= 3) { reply.link[sizeof(reply.link) - 1] = 0; reply.mxlink[sizeof(reply.mxlink) - 1] = 0;
+    printf("link=%s ", reply.link[0] ? reply.link : "unknown");
+    if (ntohl(reply.kernel)) { printf("kernel=%u ", ntohl(reply.kernel)); }
+    if (reply.mxlink[0]) { printf("mxlink=%s ", reply.mxlink); } }
    printf("program=%s\n", reply.path);
    return 0;
 

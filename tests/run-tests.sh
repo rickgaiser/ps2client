@@ -238,7 +238,7 @@ power_off "ps2 switched off" 0
 # --- status: answered without a host: connection, also while a program runs
 start_fake
 check "status, idle" 0 "${H[@]}" -t 2 status
-expect "status: ready, returns, last status, model, rom, program" test "$OUT" = "state=ready returns=7 status=3 model=SCPH-70004 rom=0200EC20040614 program=host:fake.elf"
+expect "status: ready, returns, last status, model, rom, link, program" test "$OUT" = "state=ready returns=7 status=3 model=SCPH-70004 rom=0200EC20040614 link=mxos program=host:fake.elf"
 printf 'print running\nsleep 2\nprint @@END@@ status=0\n' > st.elf
 "$CLIENT" "${H[@]}" -t 10 -e @@END@@ execee host:st.elf > run.txt 2>&1 &
 cpid=$!
@@ -247,6 +247,18 @@ check "status during a run" 0 "${H[@]}" -t 2 status
 expect "status: running" test "${OUT%% *}" = "state=running"
 wait $cpid
 expect "the run was not cut off" test $? = 0
+stop_fake
+start_fake --link standalone --mxlink 0.2
+check "status, the standalone mxlink" 0 "${H[@]}" -t 2 status
+expect "status: link=standalone, its version" test "$OUT" = "state=ready returns=7 status=3 model=SCPH-70004 rom=0200EC20040614 link=standalone mxlink=0.2 program=host:fake.elf"
+stop_fake
+start_fake --kernel 49
+check "status, mx OS with its kernel's version" 0 "${H[@]}" -t 2 status
+expect "status: link=mxos kernel=49" test "$OUT" = "state=ready returns=7 status=3 model=SCPH-70004 rom=0200EC20040614 link=mxos kernel=49 program=host:fake.elf"
+stop_fake
+start_fake --status-v2
+check "status, an mxlink without link" 0 "${H[@]}" -t 2 status
+expect "status: no link" test "$OUT" = "state=ready returns=7 status=3 model=SCPH-70004 rom=0200EC20040614 program=host:fake.elf"
 stop_fake
 start_fake --status-v1
 check "status, an older mxlink" 0 "${H[@]}" -t 2 status
