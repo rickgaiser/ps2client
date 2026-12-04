@@ -50,6 +50,7 @@ class Fake:
         self.ignore_dumpreg = ignore_dumpreg
         self.console = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.running = False
+        self.free = False  # the front free, a program beside (status: free)
         self.returns, self.last = 7, 3  # the status's: programs returned, the last one's status
 
     def recv_all(self, n):
@@ -127,6 +128,7 @@ class Fake:
 
     def run_script(self, text):
         self.running = True
+        self.free = False
         try:
             self.run_lines(text)
         finally:
@@ -154,6 +156,12 @@ class Fake:
                 self.returns += 1
                 self.last = int(arg)
                 self.running = False
+            elif cmd == "childend":
+                # a child that was in front returns; the program runs on beside:
+                # the front is free (state free), not the run's end
+                self.returns += 1
+                self.last = int(arg)
+                self.free = True
             elif cmd == "close":
                 self.conn.shutdown(socket.SHUT_RDWR)
                 self.conn.close()
@@ -234,7 +242,7 @@ def main():
         # status: answered without the request connection, as mxlink's IOP does
         if struct.unpack(">I", packet[:4])[0] == CMD_STATUS:
             if not opts.no_status:
-                state = 2 if fake.running else 3 if opts.menu else 1
+                state = 4 if fake.running and fake.free else 2 if fake.running else 3 if opts.menu else 1
                 if opts.status_v1:
                     reply = struct.pack(">IHIIIi256s", CMD_STATUS + 1, 278, 1, state, fake.returns, fake.last, b"host:fake.elf")
                 elif opts.status_v2:

@@ -117,6 +117,10 @@ expect "says what the console brought" grep -q "the console: no output for" err.
 printf 'print hello\ncounted 0\nsleep 3.5\nprint @@END@@ status=6\n' > late.elf
 check "marker late, after the kernel's return" 6 "${H[@]}" -t 30 -e @@END@@ execee host:late.elf
 expect "says how late the marker came" grep -q "the end marker came .* ms after the kernel's status" err.txt
+# a child that was in front returns, the program runs on beside, silent for a while
+printf 'print hello\nchildend 4\nsleep 8\nprint @@END@@ status=0\n' > child.elf
+check "a child's return is not the run's end" 0 "${H[@]}" -t 30 -e @@END@@ execee host:child.elf
+expect "no lost marker after a child's return" bash -c '! grep -q "did not come" err.txt'
 expect "output before it is kept" grep -q "^hello$" out.txt
 # a program that is silent for a while and then ends with its marker is not cut short
 printf 'print hello\nsleep 5\nprint @@END@@ status=4\n' > quiet.elf
@@ -253,6 +257,13 @@ check "status during a run" 0 "${H[@]}" -t 2 status
 expect "status: running" test "${OUT%% *}" = "state=running"
 wait $cpid
 expect "the run was not cut off" test $? = 0
+printf 'print running\nchildend 0\nsleep 2\nprint @@END@@ status=0\n' > fr.elf
+"$CLIENT" "${H[@]}" -t 10 -e @@END@@ execee host:fr.elf > run.txt 2>&1 &
+cpid=$!
+sleep 1
+check "status after a child's return" 0 "${H[@]}" -t 2 status
+expect "status: free" test "${OUT%% *}" = "state=free"
+wait $cpid
 stop_fake
 start_fake --link standalone --mxlink 0.2
 check "status, the standalone mxlink" 0 "${H[@]}" -t 2 status

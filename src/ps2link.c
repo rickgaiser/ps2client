@@ -216,7 +216,9 @@
  static int status_query(int timeout_ms, int print, struct status_out *out) { long long start = time_ms();
   struct { unsigned int number; unsigned short length; } PACKED command;
   struct { unsigned int number; unsigned short length; unsigned int version, state, returns; int last_status; char path[256]; char model[16]; char rom[16]; char link[16]; unsigned int kernel; char mxlink[16]; } PACKED reply;
-  static const char *states[] = { "starting", "ready", "running", "menu" };
+  // free: the front is free while programs run beside (a child that was in
+  // front has ended): ready for a program, but not a run's end
+  static const char *states[] = { "starting", "ready", "running", "menu", "free" };
 
   command.number = htonl(PS2LINK_COMMAND_STATUS);
   command.length = htons(sizeof(command));
@@ -242,7 +244,7 @@
    state = ntohl(reply.state);
    if (out) { out->state = state; out->returns = ntohl(reply.returns); out->last_status = (int)ntohl(reply.last_status); }
    if (!print) { return 0; }
-   printf("state=%s returns=%u status=%d ", state < 4 ? states[state] : "unknown", ntohl(reply.returns), (int)ntohl(reply.last_status));
+   printf("state=%s returns=%u status=%d ", state < 5 ? states[state] : "unknown", ntohl(reply.returns), (int)ntohl(reply.last_status));
    if (size >= (int)offsetof(__typeof__(reply), link) && ntohl(reply.version) >= 2) { reply.model[sizeof(reply.model) - 1] = 0; reply.rom[sizeof(reply.rom) - 1] = 0; printf("model=%s rom=%s ", reply.model, reply.rom); }
    // Version 3: which EE side serves the host (mx OS or the standalone mxlink), the kernel's and mxlink's versions when known.
    if (size >= (int)sizeof(reply) && ntohl(reply.version) >= 3) { reply.link[sizeof(reply.link) - 1] = 0; reply.mxlink[sizeof(reply.mxlink) - 1] = 0;
@@ -315,6 +317,8 @@
    // a return since the program was started.
    if (command_socket >= 0 && watch_returns >= 0 && time_ms() - activity >= 2000 && time_ms() - asked >= 2000) { struct status_out st;
     asked = time_ms();
+    // (Not while it is free: a child that was in front has returned, the
+    // program runs on beside.)
     if (status_query(300, 0, &st) == 0 && (st.state == 1 || st.state == 3) && (int)st.returns != watch_returns) {
      long long seen = time_ms(), came = -1;
      // Its last lines may still be on their way: up to LOST_WAIT_MS.
