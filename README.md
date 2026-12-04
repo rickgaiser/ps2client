@@ -137,6 +137,14 @@ Listen to the ps2link network console, and serve `host:` files from the current 
 Beside mxlink it asks the status rather than pinging: a ping needs mxlink's EE side, which stops
 its shell, and the shell may be what uses the `host:` files (its HOST device).
 
+* `iopthreads`
+
+mxlink's IOP threads: each one's state, what it waits for, its priority, and where it is (its
+entry, saved pc and ra, and return addresses found on its stack, as module+offset). mxlink's IOP
+module answers it alone, as the status: safe while a program runs, and while the EE or another
+IOP module hangs. On a ROM whose thread manager cannot list its threads (ROM 2.20) mxlink finds
+them in IOP memory.
+
 * `ping`
 
 Check that ps2link is up: ps2link is asked to dump two registers to a host

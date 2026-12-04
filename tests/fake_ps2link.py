@@ -33,6 +33,7 @@ PORT_CONSOLE = 0x4712
 CMD_EXECEE = 0xBABE0203
 CMD_DUMPREG = 0xBABE020A
 CMD_STATUS = 0xBABE020E
+CMD_THREADS = 0xBABE0210
 REQ_OPEN, REQ_CLOSE, REQ_READ, REQ_WRITE = 0xBABE0111, 0xBABE0121, 0xBABE0131, 0xBABE0141
 REQ_OPENDIR, REQ_CLOSEDIR, REQ_READDIR = 0xBABE0161, 0xBABE0171, 0xBABE0181
 
@@ -239,6 +240,13 @@ def main():
             accept()
             continue
         packet, addr = commands.recvfrom(2048)
+        # iopthreads: two answers, the first naming the next thread to ask from
+        if struct.unpack(">I", packet[:4])[0] == CMD_THREADS and not opts.no_status:
+            start = struct.unpack(">I", packet[6:10])[0] if len(packet) >= 10 else 0
+            text = b"2 threads\nthread 1 wait\n" if start == 0 else b"thread 2 run\n"
+            reply = struct.pack(">IHI", CMD_THREADS + 1, 10 + len(text) + 1, 1 if start == 0 else 0) + text + b"\0"
+            commands.sendto(reply, addr)
+            continue
         # status: answered without the request connection, as mxlink's IOP does
         if struct.unpack(">I", packet[:4])[0] == CMD_STATUS:
             if not opts.no_status:

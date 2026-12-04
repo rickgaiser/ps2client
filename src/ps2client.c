@@ -21,7 +21,7 @@
  // The commands: their minimum number of arguments, what they need from the
  // connection, and whether they wait for output afterwards.
  enum { CMD_RESET, CMD_EXECIOP, CMD_EXECEE, CMD_POWEROFF, CMD_SCRDUMP, CMD_NETDUMP, CMD_DUMPMEM, CMD_STARTVU,
-        CMD_STOPVU, CMD_DUMPREG, CMD_GSEXEC, CMD_WRITEMEM, CMD_IOPEXCEP, CMD_LISTEN, CMD_PING, CMD_STATUS, CMD_SERVE };
+        CMD_STOPVU, CMD_DUMPREG, CMD_GSEXEC, CMD_WRITEMEM, CMD_IOPEXCEP, CMD_LISTEN, CMD_PING, CMD_STATUS, CMD_SERVE, CMD_IOPTHREADS };
 
  #define NEEDS_HOST 1 // ps2link reads or writes host: files, so wait until it can
  #define NO_WAIT    2 // exit right after sending the command
@@ -44,6 +44,7 @@
   { "ping",     CMD_PING,     0, NEEDS_HOST },
   { "status",   CMD_STATUS,   0, NO_WAIT    },
   { "serve",    CMD_SERVE,    0, 0          },
+  { "iopthreads", CMD_IOPTHREADS, 0, NO_WAIT  },
  };
 
  // Register dump types, by name.
@@ -183,6 +184,18 @@
    result = ps2link_status(limit);
    ps2link_disconnect();
    if (result < 0) { fprintf(stderr, "%s gives no status: off, restarting, or a ps2link without it.\n", hostname); return PS2CLIENT_EXIT_NOCONNECT; }
+   return PS2CLIENT_EXIT_OK;
+
+  }
+
+  // iopthreads: the IOP's threads, from mxlink's IOP module alone, as the
+  // status: safe while a program runs, and while the EE hangs.
+  if (commands[command].id == CMD_IOPTHREADS) {
+
+   if ((result = ps2link_connect(hostname, what, 2000)) != 0) { return result; }
+   result = ps2link_iopthreads(2000);
+   ps2link_disconnect();
+   if (result < 0) { fprintf(stderr, "%s gives no thread list: off, restarting, or an mxlink without it.\n", hostname); return PS2CLIENT_EXIT_NOCONNECT; }
    return PS2CLIENT_EXIT_OK;
 
   }

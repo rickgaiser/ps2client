@@ -284,6 +284,8 @@ stop_fake
 start_fake --menu
 check "status, in the shell" 0 "${H[@]}" -t 2 status
 expect "status: menu" test "${OUT%% *}" = "state=menu"
+check "iopthreads" 0 "${H[@]}" -t 2 iopthreads
+expect "iopthreads: both answers, in order" test "$OUT" = "$(printf '2 threads\nthread 1 wait\nthread 2 run')"
 stop_fake
 check "status, nothing there" 69 "${H[@]}" -t 1 status
 # A host that is up with nothing on the port refuses at once (ICMP): the

@@ -35,6 +35,8 @@
  // status=<last exit status> program=<path>. Returns < 0 without an answer.
  int ps2link_status(int timeout_ms);
  int ps2link_status_quiet(int timeout_ms);
+ // mxlink's IOP threads, printed: 0, or -1 without an answer
+ int ps2link_iopthreads(int timeout_ms);
 
  // Returns the exit status for ps2client.
  // Before a program is started whose end marker ps2link_mainloop waits for:
@@ -63,6 +65,7 @@
  #define PS2LINK_COMMAND_WRITEMEM	0xBABE020C
  #define PS2LINK_COMMAND_IOPEXCEP	0xBABE020D
  #define PS2LINK_COMMAND_STATUS		0xBABE020E
+ #define PS2LINK_COMMAND_THREADS		0xBABE0210
 
  int ps2link_command_reset(void);
 
@@ -137,6 +140,7 @@
  ////////////////////////////////
 
  #define PS2LINK_RESPONSE_STATUS	0xBABE020F
+ #define PS2LINK_RESPONSE_THREADS	0xBABE0211
  #define PS2LINK_RESPONSE_OPEN		0xBABE0112
  #define PS2LINK_RESPONSE_CLOSE		0xBABE0122
  #define PS2LINK_RESPONSE_READ		0xBABE0132

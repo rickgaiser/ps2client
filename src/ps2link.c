@@ -263,6 +263,37 @@
 
  int ps2link_status(int timeout_ms) { return status_query(timeout_ms, 1, NULL); }
 
+ // The IOP's threads (mxlink's iopthreads.c): asked from the first thread on,
+ // each answer as many as fit and the index to ask from next (0: the last).
+ int ps2link_iopthreads(int timeout_ms) { unsigned int from = 0; long long start = time_ms();
+  struct { unsigned int number; unsigned short length; unsigned int from; } PACKED command;
+  struct { unsigned int number; unsigned short length; unsigned int next; char text[1400]; } PACKED reply;
+
+  while (time_ms() - start < timeout_ms) { long long sent = time_ms(), left; int size = -1;
+
+   command.number = htonl(PS2LINK_COMMAND_THREADS);
+   command.length = htons(sizeof(command));
+   command.from = htonl(from);
+   if (network_send(command_socket, &command, sizeof(command)) < 0) { sleep_ms(200); continue; }
+   while ((left = 200 - (time_ms() - sent)) > 0) { fd_set fds; struct timeval tv = { 0, (long)left * 1000 };
+    FD_ZERO(&fds); FD_SET(command_socket, &fds);
+    if (select(command_socket + 1, &fds, NULL, NULL, &tv) <= 0) { size = -1; break; }
+    if ((size = recv(command_socket, (void *)&reply, sizeof(reply) - 1, 0)) < 0) { sleep_ms((int)left); break; }
+    if (size > (int)offsetof(__typeof__(reply), text) && ntohl(reply.number) == PS2LINK_RESPONSE_THREADS) { break; }
+    size = -1;
+   }
+   if (size < 0) { continue; }
+   ((char *)&reply)[size] = 0;
+   fputs(reply.text, stdout);
+   if (!(from = ntohl(reply.next))) { return 0; }
+   start = time_ms();
+
+  }
+
+  return -1;
+
+ }
+
  // mxlink answers: it is up, without a ping (listen)
  int ps2link_status_quiet(int timeout_ms) { return status_query(timeout_ms, 0, NULL); }
 

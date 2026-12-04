@@ -139,7 +139,9 @@
   fprintf(stderr, "   writemem <offset> <size> <filename>\n");
   fprintf(stderr, "   iopexcep\n");
   fprintf(stderr, "   listen\n");
-  fprintf(stderr, "   ping\n\n");
+  fprintf(stderr, "   ping\n");
+  fprintf(stderr, "   status\n");
+  fprintf(stderr, "   iopthreads  (the IOP's threads: state, wait, where; safe while a program runs)\n\n");
   fprintf(stderr, "   serve\n");
   fprintf(stderr, "                (files from this directory over mxlink's fast path; -t: for how long)\n\n");
   fprintf(stderr, " Exit status: 0 ok, 64 usage error, 69 ps2link not answering, 74 ps2link closed\n");
