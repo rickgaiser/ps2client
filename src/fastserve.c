@@ -127,9 +127,12 @@
  // the PS2 sends again (after 100 ms). It only sends from what it still has,
  // though: when its ring gave way (a writer that may not wait), or when it took
  // this host for gone (no HELLO for 3 s: its console broadcast meanwhile) and
- // went on at its newest output, it never fills the gap. A gap that frames
- // keep passing for TTY_GAP_NS is such a one: it is skipped (and said so on
- // stderr), so the output after it, the end marker too, still comes.
+ // went on at its newest output, it never fills the gap. Its frames say from
+ // where it still has the stream (c; it also says why in its output, an
+ // "mxfast:" line): what we lack before that is skipped at once. With an older
+ // module (c 0), a gap that frames keep passing for TTY_GAP_NS is taken for
+ // such a one. Either is said on stderr and where it was in the output, so the
+ // output after it, the end marker too, still comes.
  #define TTY_GAP_NS 1000000000LL
  static int tty_started;
  static uint32_t tty_have, tty_stream;
@@ -138,23 +141,30 @@
  static volatile uint32_t tty_bytes, tty_streams, tty_skips, tty_skipped, tty_ahead;
  static volatile long long tty_last_ns;
 
+ static void tty_skip(uint32_t to) { char note[96]; int n;
+  fprintf(stderr, "ps2client: %u bytes of the PS2's console did not come: it went on past them (its console ring gave way, or it took this host for gone and broadcast them).\n", to - tty_have);
+  // and where, in the output: the console goes on after it
+  n = snprintf(note, sizeof(note), "\n[ps2client: %u bytes of the console did not come]\n", to - tty_have);
+  fwrite(note, 1, n, stdout);
+  tty_skips++; tty_skipped += to - tty_have;
+  tty_have = to;
+  tty_gap_ns = 0;
+ }
+
  static void serve_tty(int sock, struct sockaddr_in *to, unsigned char *request, ssize_t got) {
-  uint32_t at = get32(request + 8), length = request[12] | request[13] << 8;
+  uint32_t at = get32(request + 8), length = request[12] | request[13] << 8, from = get32(request + 18);
   long long now = now_ns();
 
   if (got < FAST_HDR + (ssize_t)length) { return; }
   tty_last_ns = now;
   // a new stream: the PS2's console started again (an IOP reset)
   if (!tty_started || get32(request + 14) != tty_stream) { tty_have = at; tty_stream = get32(request + 14); tty_started = 1; tty_gap_ns = 0; tty_streams++; }
+  // the PS2 no longer has what we lack before from
+  if ((int32_t)(at - tty_have) > 0 && (int32_t)(from - tty_have) > 0) { tty_skip(from); }
   if ((int32_t)(at - tty_have) > 0) {
    if (!tty_gap_ns) { tty_gap_ns = now; }
    if (now - tty_gap_ns < TTY_GAP_NS) { tty_ahead++; answer(sock, to, request, 0, tty_have); return; }
-   fprintf(stderr, "ps2client: %u bytes of the PS2's console did not come: it went on past them (its console ring gave way, or it took this host for gone and broadcast them).\n", at - tty_have);
-   // and where, in the output: the console goes on after it
-   { char note[96]; int n = snprintf(note, sizeof(note), "\n[ps2client: %u bytes of the console did not come]\n", at - tty_have);
-    fwrite(note, 1, n, stdout); }
-   tty_skips++; tty_skipped += at - tty_have;
-   tty_have = at;
+   tty_skip(at);
   }
   if ((int32_t)(at + length - tty_have) > 0) {
    uint32_t skip = tty_have - at;

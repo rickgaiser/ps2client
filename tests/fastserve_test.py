@@ -96,8 +96,8 @@ try:
     assert open("w.bin", "rb").read() == data[:2 * CHUNK + 100]
 
     # the console: each byte once and in order, the answer saying how far
-    def tty(at, text, stream=1):
-        s.send(header(TTY, 0, at, len(text), stream) + text)
+    def tty(at, text, stream=1, oldest=0):
+        s.send(header(TTY, 0, at, len(text), stream, oldest) + text)
         r = s.recv(2048)
         assert r[2] == TTY | ANSWER, r[:4]
         return struct.unpack("<I", r[14:18])[0]
@@ -114,9 +114,11 @@ try:
     assert tty(20, b"lost ", 2) == 5, "still asked for again"
     time.sleep(0.7)
     assert tty(20, b"five\n", 2) == 25, "after a second: skipped, the rest printed"
+    # the PS2 says it no longer has what we lack (c): skipped at once
+    assert tty(40, b"six\n", 2, 40) == 44, "c past what we have: on from there at once"
     print("fastserve: all passed")
 finally:
     server.terminate()
 out = server.communicate()[0]
-assert out == b"one two three\nfour\n\n[ps2client: 15 bytes of the console did not come]\nfive\n", out
+assert out == b"one two three\nfour\n\n[ps2client: 15 bytes of the console did not come]\nfive\n\n[ps2client: 15 bytes of the console did not come]\nsix\n", out
 print("fastserve: console passed")
