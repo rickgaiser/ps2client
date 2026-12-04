@@ -122,18 +122,42 @@
  // says how far we have it, and the PS2 sends again from there. The stream
  // (b, new at each start of the PS2's console) starts where its first frame to
  // this session does.
+ //
+ // A frame past what we have leaves a gap: a frame on its way, or lost, which
+ // the PS2 sends again (after 100 ms). It only sends from what it still has,
+ // though: when its ring gave way (a writer that may not wait), or when it took
+ // this host for gone (no HELLO for 3 s: its console broadcast meanwhile) and
+ // went on at its newest output, it never fills the gap. A gap that frames
+ // keep passing for TTY_GAP_NS is such a one: it is skipped (and said so on
+ // stderr), so the output after it, the end marker too, still comes.
+ #define TTY_GAP_NS 1000000000LL
  static int tty_started;
  static uint32_t tty_have, tty_stream;
+ static long long tty_gap_ns;
+ // for fastserve_tty_report
+ static volatile uint32_t tty_bytes, tty_streams, tty_skips, tty_skipped, tty_ahead;
+ static volatile long long tty_last_ns;
 
  static void serve_tty(int sock, struct sockaddr_in *to, unsigned char *request, ssize_t got) {
   uint32_t at = get32(request + 8), length = request[12] | request[13] << 8;
+  long long now = now_ns();
 
   if (got < FAST_HDR + (ssize_t)length) { return; }
+  tty_last_ns = now;
   // a new stream: the PS2's console started again (an IOP reset)
-  if (!tty_started || get32(request + 14) != tty_stream) { tty_have = at; tty_stream = get32(request + 14); tty_started = 1; }
-  if ((int32_t)(at - tty_have) <= 0 && (int32_t)(at + length - tty_have) > 0) {
+  if (!tty_started || get32(request + 14) != tty_stream) { tty_have = at; tty_stream = get32(request + 14); tty_started = 1; tty_gap_ns = 0; tty_streams++; }
+  if ((int32_t)(at - tty_have) > 0) {
+   if (!tty_gap_ns) { tty_gap_ns = now; }
+   if (now - tty_gap_ns < TTY_GAP_NS) { tty_ahead++; answer(sock, to, request, 0, tty_have); return; }
+   fprintf(stderr, "ps2client: %u bytes of the PS2's console did not come: it went on past them (its console ring gave way, or it took this host for gone and broadcast them).\n", at - tty_have);
+   tty_skips++; tty_skipped += at - tty_have;
+   tty_have = at;
+  }
+  if ((int32_t)(at + length - tty_have) > 0) {
    uint32_t skip = tty_have - at;
    tty_have = at + length;
+   tty_gap_ns = 0;
+   tty_bytes += length - skip;
    // the answer first: we may stop at a marker in this text
    answer(sock, to, request, 0, tty_have);
    ps2link_console_out((char *)request + FAST_HDR + skip, (int)(length - skip));
@@ -142,6 +166,12 @@
   }
   answer(sock, to, request, 0, tty_have);
 
+ }
+
+ int fastserve_tty_report(char *buffer, int size) {
+  if (!tty_streams) { return snprintf(buffer, size, "the fast path brought no console output"); }
+  return snprintf(buffer, size, "the fast path brought %u bytes of console output, the last %lld ms ago; %u console start(s); %u gap(s) skipped (%u bytes); %u frames ahead of a gap waited for",
+                  tty_bytes, (now_ns() - tty_last_ns) / 1000000, tty_streams, tty_skips, tty_skipped, tty_ahead);
  }
 
  static volatile int stopping;

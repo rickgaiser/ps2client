@@ -11,4 +11,8 @@
  void fastserve_start(char *hostname);
  void fastserve_stop(void);
 
+ // What the fast path's console brought so far, for a report: a line without
+ // its newline, written into buffer.
+ int fastserve_tty_report(char *buffer, int size);
+
 #endif

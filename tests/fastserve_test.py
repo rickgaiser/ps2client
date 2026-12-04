@@ -107,9 +107,16 @@ try:
     assert tty(5004, b"two ") == 5008, "twice: nothing"
     assert tty(5008, b"three\n") == 5014
     assert tty(0, b"four\n", 2) == 5, "a new stream (the IOP was reset) from its first frame"
+    # a gap the PS2 never fills (its ring gave way, or it took us for gone):
+    # frames past it are waited for a while, then it is skipped
+    assert tty(20, b"lost ", 2) == 5, "a gap: asked for again"
+    time.sleep(0.5)
+    assert tty(20, b"lost ", 2) == 5, "still asked for again"
+    time.sleep(0.7)
+    assert tty(20, b"five\n", 2) == 25, "after a second: skipped, the rest printed"
     print("fastserve: all passed")
 finally:
     server.terminate()
 out = server.communicate()[0]
-assert out == b"one two three\nfour\n", out
+assert out == b"one two three\nfour\nfive\n", out
 print("fastserve: console passed")

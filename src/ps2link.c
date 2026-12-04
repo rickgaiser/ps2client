@@ -16,6 +16,7 @@
  #include <windows.h>
 #endif
 
+ #include "fastserve.h"
  #include "network.h"
  #include "ps2link.h"
  #include "utility.h"
@@ -41,6 +42,11 @@
  char *ps2link_marker = NULL;
  char ps2link_line[4096];
  int ps2link_line_length = 0;
+
+ // The console port's output (udptty's broadcast, also mxlink's console while
+ // it has no host session): for the report of a lost end marker.
+ static unsigned int console_port_bytes;
+ static long long console_port_at;
 
  // The handshake has ps2link dump a few registers to this host: file, which
  // the request thread sends to the null device.
@@ -264,6 +270,8 @@
  // end of a program's output, the marker with it, does not come. The kernel's
  // count going up while it is ready again says the program has returned.
  static int watch_returns = -1;
+ // How long to wait for the marker once the status says the program returned.
+ #define LOST_WAIT_MS 5000
 
  void ps2link_watch_returns(void) { struct status_out st;
   watch_returns = status_query(500, 0, &st) == 0 ? (int)st.returns : -1;
@@ -308,14 +316,36 @@
    if (command_socket >= 0 && watch_returns >= 0 && time_ms() - activity >= 2000 && time_ms() - asked >= 2000) { struct status_out st;
     asked = time_ms();
     if (status_query(300, 0, &st) == 0 && (st.state == 1 || st.state == 3) && (int)st.returns != watch_returns) {
-     // Its last lines may still be on their way.
-     sleep_ms(1000);
+     long long seen = time_ms(), came = -1;
+     // Its last lines may still be on their way: up to LOST_WAIT_MS.
+     for (;;) {
+      pthread_mutex_lock(&ps2link_lock);
+      if (!ps2link_marker_seen && ps2link_line_length > 0) { ps2link_check_line(); }
+      if (ps2link_marker_seen && came < 0) { came = time_ms() - seen; }
+      pthread_mutex_unlock(&ps2link_lock);
+      if (came >= 0 || time_ms() - seen >= LOST_WAIT_MS) { break; }
+      sleep_ms(50);
+     }
      pthread_mutex_lock(&ps2link_lock);
-     if (!ps2link_marker_seen && ps2link_line_length > 0) { ps2link_check_line(); }
      status = ps2link_marker_seen ? (ps2link_marker_status & 0xff) : (st.last_status & 0xff);
      lost = !ps2link_marker_seen;
      pthread_mutex_unlock(&ps2link_lock);
-     if (lost) { fprintf(stderr, "ps2client: the program has returned (the kernel's status says so) but its end marker did not come: the end of its output was lost. Status %d is the kernel's.\n", status); }
+     if (!lost && came >= 1000) { fprintf(stderr, "ps2client: the end marker came %lld ms after the kernel's status said the program had returned (output stopped %lld ms before that).\n", came, seen - activity); }
+     if (lost) { struct status_out now; char fast[256]; long long quiet, port_at; unsigned int port_bytes;
+      fprintf(stderr, "ps2client: the program has returned (the kernel's status says so) but its end marker did not come: the end of its output was lost. Status %d is the kernel's.\n", status);
+      // What we know of it, to find out why.
+      pthread_mutex_lock(&ps2link_lock);
+      quiet = time_ms() - ps2link_activity; port_bytes = console_port_bytes; port_at = console_port_at;
+      pthread_mutex_unlock(&ps2link_lock);
+      fastserve_tty_report(fast, sizeof(fast));
+      fprintf(stderr, "ps2client: the run's end: returns %d at the start, %u when the status said it had returned (state %u, status %d), %lld ms after the last console output; waited %d ms more for the marker.\n",
+              watch_returns, st.returns, st.state, st.last_status, seen - activity, LOST_WAIT_MS);
+      if (status_query(300, 0, &now) == 0) { fprintf(stderr, "ps2client: the status now: state %u, returns %u, status %d.\n", now.state, now.returns, now.last_status); }
+      else { fprintf(stderr, "ps2client: the status now: no answer.\n"); }
+      fprintf(stderr, "ps2client: the console: no output for %lld ms; %s; the console port %u bytes", quiet, fast, port_bytes);
+      if (port_bytes) { fprintf(stderr, ", the last %lld ms ago", time_ms() - port_at); }
+      fprintf(stderr, ".\n");
+     }
      break;
     }
    }
@@ -1106,6 +1136,9 @@ int ps2link_response_getstat(int result, unsigned int mode, unsigned int attr, u
     if (console_from && from != console_from) { continue; }
    }
 
+   pthread_mutex_lock(&ps2link_lock);
+   console_port_bytes += size; console_port_at = time_ms();
+   pthread_mutex_unlock(&ps2link_lock);
    ps2link_console_out(buffer, size);
 
   }

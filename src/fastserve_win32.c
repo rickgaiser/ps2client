@@ -19,3 +19,5 @@ int fastserve_run(char *hostname, int seconds)
 void fastserve_start(char *hostname) { (void)hostname; }
 
 void fastserve_stop(void) { }
+
+int fastserve_tty_report(char *buffer, int size) { return snprintf(buffer, size, "no fast path"); }

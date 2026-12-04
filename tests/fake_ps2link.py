@@ -148,6 +148,12 @@ class Fake:
                 self.returns += 1
                 self.last = int(arg)
                 return
+            elif cmd == "counted":
+                # the kernel counts a return and is ready, but the end marker
+                # is still on its way: the script goes on
+                self.returns += 1
+                self.last = int(arg)
+                self.running = False
             elif cmd == "close":
                 self.conn.shutdown(socket.SHUT_RDWR)
                 self.conn.close()
