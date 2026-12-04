@@ -118,5 +118,5 @@ try:
 finally:
     server.terminate()
 out = server.communicate()[0]
-assert out == b"one two three\nfour\nfive\n", out
+assert out == b"one two three\nfour\n\n[ps2client: 15 bytes of the console did not come]\nfive\n", out
 print("fastserve: console passed")

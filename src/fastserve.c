@@ -150,6 +150,9 @@
    if (!tty_gap_ns) { tty_gap_ns = now; }
    if (now - tty_gap_ns < TTY_GAP_NS) { tty_ahead++; answer(sock, to, request, 0, tty_have); return; }
    fprintf(stderr, "ps2client: %u bytes of the PS2's console did not come: it went on past them (its console ring gave way, or it took this host for gone and broadcast them).\n", at - tty_have);
+   // and where, in the output: the console goes on after it
+   { char note[96]; int n = snprintf(note, sizeof(note), "\n[ps2client: %u bytes of the console did not come]\n", at - tty_have);
+    fwrite(note, 1, n, stdout); }
    tty_skips++; tty_skipped += at - tty_have;
    tty_have = at;
   }
